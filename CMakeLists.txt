@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.20)
+project(kvdb LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+# 源码里有中文注释，MSVC 必须显式告诉它"按 UTF-8 读"，否则会当成 GBK 解析出错
+if(MSVC)
+  add_compile_options(/utf-8 /W4 /permissive-)
+  # 我们用 fopen 而不是 fopen_s：要跨平台（Linux 没有 fopen_s），
+  # 而且句柄已经被 FileHandle 这个 RAII 类管住，安全性由构造/析构保证
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
+# ---- 核心库：之后 storage / net 都往里加 ----
+add_library(kvdb_core
+  src/kv_store.cpp
+)
+target_include_directories(kvdb_core PUBLIC include)
+
+# ---- 演示程序：今天的验收就靠它 ----
+add_executable(kvdb_demo src/main.cpp)
+target_link_libraries(kvdb_demo PRIVATE kvdb_core)

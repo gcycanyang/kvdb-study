@@ -1,0 +1,67 @@
+#include "kvdb/kv_store.h"
+
+#include <cstdio>
+#include <utility>
+
+namespace kvdb {
+
+KVStore::KVStore(std::string wal_path) {
+    if (!wal_path.empty()) {
+        // 用 std::move 把字符串交给 FileHandle 的构造流程：
+        // 这里其实只是取 c_str()，但养成"能搬就不拷"的习惯
+        wal_ = FileHandle(wal_path.c_str(), "ab");
+    }
+}
+
+KVStore::~KVStore() = default;   // wal_ 是 FileHandle，析构时自动 fclose
+
+Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
+    if (!wal_.valid()) return Status::OK();          // 纯内存模式，不写日志
+
+    FILE* fp = wal_.get();
+    size_t written = 0;
+    written += std::fwrite(&op, 1, 1, fp);
+    written += std::fwrite("\t", 1, 1, fp);
+    written += std::fwrite(key.data(), 1, key.size(), fp);
+    written += std::fwrite("\t", 1, 1, fp);
+    written += std::fwrite(value.data(), 1, value.size(), fp);
+    written += std::fwrite("\n", 1, 1, fp);
+
+    const size_t expect = 3 + key.size() + value.size() + 1;
+    if (written != expect) return Status::IOError("short write to WAL");
+
+    wal_bytes_ += written;
+    return Status::OK();
+}
+
+Status KVStore::Put(const Slice& key, const Slice& value) {
+    if (key.empty()) return Status::Invalid("empty key");
+
+    // 顺序很重要：先写日志，再改内存。
+    // 反过来（先改内存再写日志）就会在两步之间崩溃时丢数据。
+    Status s = AppendWal('P', key, value);
+    if (!s.ok()) return s;
+
+    // 这里才发生唯一一次拷贝：map 需要自己持有一份 key/value
+    map_[key.ToString()] = value.ToString();
+    return Status::OK();
+}
+
+Status KVStore::Get(const Slice& key, std::string* value) const {
+    auto it = map_.find(key.ToString());   // C++17 之前 unordered_map 不支持透明查找，只能先转 string
+    if (it == map_.end()) return Status::NotFound("key not found");
+    *value = it->second;                   // 一次拷贝到调用方提供的 buffer
+    return Status::OK();
+}
+
+Status KVStore::Erase(const Slice& key) {
+    Status s = AppendWal('D', key, Slice());
+    if (!s.ok()) return s;
+
+    auto it = map_.find(key.ToString());
+    if (it == map_.end()) return Status::NotFound("key not found");
+    map_.erase(it);
+    return Status::OK();
+}
+
+}  // namespace kvdb
