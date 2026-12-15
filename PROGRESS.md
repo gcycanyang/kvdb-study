@@ -131,11 +131,13 @@
 - A2：`w3_recover_step2` 重放 30 行 → 2 个 key（幂等验证）
 - A3：修 `AppendWal` 静默失败（`wal_enabled_` / `wal_.valid()` 分开判断）和 `Erase` 顺序（先查再写日志），12 项检查全过
 - 仓库文档：README、W3 复习卡、W3 函数速查
+- A4-1（进行中）：`Recover()` 接入构造函数，启动自动重放 WAL，编译通过
 
-**下一步**：A4 —— 崩溃测试：写到一半强杀进程，重启看 `Recover()` 能否恢复；预期会暴露 stdio 缓冲问题，用 `fflush` 修
+**下一步**：A4-1 收尾——修 `Recover` 对空 value 的崩溃（`val ? val : ""`）、`main.cpp` 加恢复打印、验收"删 WAL → 跑两次 → 0 / 2"。然后进 A4-2：崩溃测试（写到一半强杀进程，重启看 `Recover()` 能否恢复；预期暴露 stdio 缓冲问题，用 `fflush` 修）
 
 ---
 
 ## 每日日志（一行）
 
 - **12/15** A1–A3 通过。WAL 读出 30 行、重放得 2 key；修了 AppendWal 静默失败和 Erase 顺序，12 项检查全过。发现 `fwrite` 不等于落盘，A4 处理。
+- **12/15 晚** A4-1 进行中：`Recover()` 接入构造函数，编译通过。发现 `Recover` 对空 value 会崩（`val == nullptr`），待修；`main.cpp` 待加恢复打印。`从零讲解.md` 第 4 章已重写为当前代码。

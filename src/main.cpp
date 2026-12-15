@@ -25,6 +25,9 @@ int main() {
 
     {
         KVStore db(kWalPath);
+        std::printf("启动后从 WAL 恢复：map size = %zu\n\n", db.size());
+
+        std::printf("启动后从WAL回复：map size = %zu\n\n",db.size());
 
         std::printf("[写] 三个 key\n");
         Show(db.Put("name", "gu junyi"), "put name");

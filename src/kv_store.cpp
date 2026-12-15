@@ -2,21 +2,43 @@
 
 #include <cstdio>
 #include <utility>
+#include <cstring>
 
 
 namespace kvdb {
 
 KVStore::KVStore(std::string wal_path) {
+    wal_path_=wal_path;
     if (!wal_path.empty()) {
         wal_enabled_=true;
         // 用 std::move 把字符串交给 FileHandle 的构造流程：
         // 这里其实只是取 c_str()，但养成"能搬就不拷"的习惯
         wal_ = FileHandle(wal_path.c_str(), "ab");
+        if(wal_.valid())Recover();
     }
 }
 
 KVStore::~KVStore() = default;   // wal_ 是 FileHandle，析构时自动 fclose
 
+void KVStore::Recover() {
+    FileHandle reader(wal_path_.c_str(),"rb");
+    if(!reader.valid())return;
+    FILE* fp=reader.get();
+    char buf[512];
+    while(std::fgets(buf,512,fp)!= nullptr){
+        buf[std::strcspn(buf,"\r\n")]='\0';
+        char* op=std::strtok(buf,"\t");
+        char* key=std::strtok(nullptr,"\t");
+        char* val=std::strtok(nullptr,"\t");
+        if(op== nullptr||key== nullptr)continue;
+        if(op[0]=='P'){
+            map_[key]=val ? val:"";
+        }else if(op[0]=='D'){
+            map_.erase(key);
+        }
+
+    }
+}
 Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
     if (!wal_enabled_) return Status::OK();// 纯内存模式，不写日志
     if (!wal_.valid()) return Status::IOError("wal open failed");   // 开了但打不开：报错
