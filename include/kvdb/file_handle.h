@@ -29,8 +29,9 @@ public:
     FileHandle& operator=(const FileHandle&) = delete;
 
     // 规则 3：允许移动 —— "所有权的转移"，而不是"资源的复制"。
-    //   noexcept 很关键：容器扩容时如果移动可能抛异常，vector 会退回用拷贝，
-    //   而拷贝已被 delete，编译就过不了。
+    //   noexcept 决定的是"容器扩容时用 move 还是 copy"，不是"能不能编过"：
+    //   move 可能抛 且 copy 可用 → 选 copy（强异常保证）；copy 被 delete → 只能用 move。
+    //   对我们这种禁拷贝的类型，必须标 noexcept，否则扩容时只能调用可能抛的 move。
     FileHandle(FileHandle&& other) noexcept : fp_(other.fp_) { other.fp_ = nullptr; }
     FileHandle& operator=(FileHandle&& other) noexcept {
         if (this != &other) {

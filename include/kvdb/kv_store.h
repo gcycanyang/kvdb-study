@@ -41,6 +41,7 @@ private:
     std::unordered_map<std::string, std::string> map_;
     FileHandle wal_;
     uint64_t wal_bytes_ = 0;
+    bool wal_enabled_=false;
 };
 
 }  // namespace kvdb

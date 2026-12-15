@@ -3,10 +3,12 @@
 #include <cstdio>
 #include <utility>
 
+
 namespace kvdb {
 
 KVStore::KVStore(std::string wal_path) {
     if (!wal_path.empty()) {
+        wal_enabled_=true;
         // 用 std::move 把字符串交给 FileHandle 的构造流程：
         // 这里其实只是取 c_str()，但养成"能搬就不拷"的习惯
         wal_ = FileHandle(wal_path.c_str(), "ab");
@@ -16,8 +18,9 @@ KVStore::KVStore(std::string wal_path) {
 KVStore::~KVStore() = default;   // wal_ 是 FileHandle，析构时自动 fclose
 
 Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
-    if (!wal_.valid()) return Status::OK();          // 纯内存模式，不写日志
-
+    if (!wal_enabled_) return Status::OK();// 纯内存模式，不写日志
+    if (!wal_.valid()) return Status::IOError("wal open failed");   // 开了但打不开：报错
+    // ... 下面不动
     FILE* fp = wal_.get();
     size_t written = 0;
     written += std::fwrite(&op, 1, 1, fp);
@@ -55,11 +58,13 @@ Status KVStore::Get(const Slice& key, std::string* value) const {
 }
 
 Status KVStore::Erase(const Slice& key) {
-    Status s = AppendWal('D', key, Slice());
-    if (!s.ok()) return s;
 
     auto it = map_.find(key.ToString());
     if (it == map_.end()) return Status::NotFound("key not found");
+
+    Status s = AppendWal('D', key, Slice());
+    if (!s.ok()) return s;
+
     map_.erase(it);
     return Status::OK();
 }

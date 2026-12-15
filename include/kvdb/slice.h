@@ -38,6 +38,18 @@ public:
         }
         return r;
     }
+    // 数一数字符 c 在本文里出现了几次
+    // 成员函数自带 this，所以不需要再收一个 Slice 参数；直接用 size_ / data_
+    // 结尾的 const：承诺不修改对象本身，否则没法在 const Slice 上调用
+    size_t Count(char c) const {
+        size_t n = 0;
+        for (size_t i = 0; i < size_; ++i) {
+            if (data_[i] == c) {
+                ++n;
+            }
+        }
+        return n;
+    }
 
 private:
     const char* data_;

@@ -54,6 +54,13 @@ int main() {
 
         // 空 key 会被拒绝 —— 这是 Status::Invalid 的演示
         Show(db.Put("", "x"), "put empty key (should reject)");
+
+        // ---- Slice::Count 验证：数一数字符出现几次 ----
+        std::printf("\n[Slice] 统计字符\n");
+        Slice word("banana");
+        std::printf("  banana 里 'a' 的个数 = %zu\n", word.Count('a'));
+        std::printf("  banana 里 'n' 的个数 = %zu\n", word.Count('n'));
+        std::printf("  banana 里 'z' 的个数 = %zu\n", word.Count('z'));
     }   // <- 这里 db 析构，FileHandle 析构，fclose 自动完成
 
     std::printf("\n[RAII] 离开作用域，句柄已自动关闭（没有手写 close）\n");

@@ -26,3 +26,19 @@ target_include_directories(kvdb_core PUBLIC include)
 # ---- 演示程序：今天的验收就靠它 ----
 add_executable(kvdb_demo src/main.cpp)
 target_link_libraries(kvdb_demo PRIVATE kvdb_core)
+
+# ---- 教学实验：证明拷贝的成本 ----
+add_executable(demo_size src/demo_size.cpp)
+target_link_libraries(demo_size PRIVATE kvdb_core)
+
+add_executable(w1_count_char src/w1_count_char.cpp)
+target_link_libraries(w1_count_char PRIVATE kvdb_core)
+
+add_executable(w2_pointer src/w2_pointer.cpp)
+target_link_libraries(w2_pointer PRIVATE kvdb_core)
+
+
+add_executable(w3_recover_step1 src/w3_recover_step1.cpp)
+
+
+add_executable(w3_recover_step2 src/w3_recover_step2.cpp)
