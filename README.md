@@ -9,7 +9,8 @@
 
 - `Put / Get / Erase`：key/value 用 `Slice` 零拷贝传参，返回 `Status` 错误码而不是 `bool`
 - **WAL**：每次写操作先追加日志再改内存，格式 `op \t key \t value \n`
-- **Recover**（进行中）：启动时逐行读 WAL、切分、重放进内存。读日志、重放两步已完成，崩溃测试进行中
+- **Recover**：启动时逐行读 WAL、切分、重放进内存，构造 `KVStore` 时自动执行
+- **崩溃安全**：每条写操作 `fflush` 落盘。进程被 `TerminateProcess` 强杀后重启，已确认的写操作全部恢复（实测 100/100）
 - `FileHandle`：RAII 管理 `FILE*`，禁止拷贝、支持移动
 - 纯内存模式：WAL 路径传空字符串即可关闭日志
 
@@ -44,7 +45,9 @@ kvdb/
 │   ├── w1_count_char.cpp  # C++ 基础四件套
 │   ├── w2_pointer.cpp     # 指针实验：地址、算术、悬垂
 │   ├── w3_recover_step1.cpp   # Recover 第一步：逐行读 WAL
-│   └── w3_recover_step2.cpp   # Recover 第二步：切分并重放进 map
+│   ├── w3_recover_step2.cpp   # Recover 第二步：切分并重放进 map
+│   ├── w4_crash_write.cpp     # 崩溃测试：写 100 条后 TerminateProcess 强杀
+│   └── w4_crash_verify.cpp    # 崩溃测试：重启，数恢复了几个 key
 ├── bench/                 # sizeof / 位运算小实验
 ├── data/                  # WAL 文件（运行时生成，不入库）
 ├── CMakeLists.txt
@@ -85,6 +88,15 @@ erase city again (should miss)-> FAIL : key not found
 - WAL 开启但文件打不开时，`Put` 静默返回 OK → 现在返回 `IOError("wal open failed")`
 - `Erase` 先写日志再查 key，对不存在的 key 也留下一条 D 记录 → 现在先查再写，WAL 中不再出现假删除
 
+崩溃测试（`w4_crash_write` 写 100 条后用 `TerminateProcess` 强杀，`w4_crash_verify` 重启恢复）：
+
+| 条件 | `Put` 返回 OK | WAL 文件大小 | 恢复的 key |
+|---|---|---|---|
+| 修复前（无 `fflush`） | 100 / 100 | 0 字节 | 0 |
+| 修复后（每条写完 `fflush`） | 100 / 100 | 1180 字节 | 100 |
+
+修复前的结果说明 `fwrite` 只写入了 stdio 缓冲区，进程被杀即丢失；加上 `fflush` 后，"返回 OK"才成为真实承诺。断电级防护（`_commit` / `fsync`）尚未加入。
+
 ## 性能数字（本机实测，MSVC Release）
 
 | 指标 | 数值 |
@@ -97,7 +109,8 @@ erase city again (should miss)-> FAIL : key not found
 ## 路线图
 
 - [x] A1–A3：读 WAL、重放进 map、修 `Erase` 顺序（2026-12-15）
-- [ ] A4：崩溃测试（写到一半强杀进程，重启后恢复）+ `fflush`
+- [x] A4-1 / A4-2：`Recover` 接入构造函数；崩溃测试 + `fflush`（2026-12-16）
+- [ ] A4-3：残缺尾行识别（写到一半被杀，最后一行无 `\n`）+ 断电级 `_commit`
 - [ ] A5–A6：`Scan()`；QPS / 恢复耗时 / WAL 大小三个数字
 - [ ] B：`kvcli` 命令行 + Python Agent 把记忆存进 kvdb
 - [ ] C：README 完善、3 分钟 demo、设计决策清单
@@ -111,3 +124,4 @@ erase city again (should miss)-> FAIL : key not found
 | [W1-复习卡.md](W1-复习卡.md) | `count_char` / `starts_with` / `max_of` / `sum_of`，六个坑 |
 | [W3-函数速查.md](W3-函数速查.md) | `fopen` / `fgets` / `strtok` / `map` 等函数逐个拆解，`feof` 坑 |
 | [W3-复习卡.md](W3-复习卡.md) | WAL 重放、操作顺序规则、五个知识点、自测题 |
+| [W4-复习卡.md](W4-复习卡.md) | `kv_store.cpp` 结构问答、三种死法、`fflush` 实验、自测 10 题 |
