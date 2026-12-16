@@ -42,3 +42,10 @@ add_executable(w3_recover_step1 src/w3_recover_step1.cpp)
 
 
 add_executable(w3_recover_step2 src/w3_recover_step2.cpp)
+
+
+add_executable(w4_crash_write src/w4_crash_write.cpp)
+target_link_libraries(w4_crash_write PRIVATE kvdb_core)
+
+add_executable(w4_crash_verify src/w4_crash_verify.cpp)
+target_link_libraries(w4_crash_verify PRIVATE kvdb_core)

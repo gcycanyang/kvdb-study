@@ -11,7 +11,7 @@ KVStore::KVStore(std::string wal_path) {
     wal_path_=wal_path;
     if (!wal_path.empty()) {
         wal_enabled_=true;
-        // 用 std::move 把字符串交给 FileHandle 的构造流程：
+// 打开 WAL：a = 追加（不覆盖旧日志），b = 二进制（Windows 不转换 \n）
         // 这里其实只是取 c_str()，但养成"能搬就不拷"的习惯
         wal_ = FileHandle(wal_path.c_str(), "ab");
         if(wal_.valid())Recover();
@@ -53,7 +53,9 @@ Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
     written += std::fwrite("\n", 1, 1, fp);
 
     const size_t expect = 3 + key.size() + value.size() + 1;
-    if (written != expect) return Status::IOError("short write to WAL");
+    if (written != expect) return Status::IOError("short write to WAL");//`fwrite` 负责把字节交给缓冲区
+    if (std::fflush(fp) != 0) return Status::IOError("fflush failed");//**预防崩溃**把fp中的缓冲区推给操作系统写进文件。`fflush` 负责让缓冲区落地
+
 
     wal_bytes_ += written;
     return Status::OK();
