@@ -11,6 +11,7 @@
 - **WAL**：每次写操作先追加日志再改内存，格式 `op \t key \t value \n`
 - **Recover**：启动时逐行读 WAL、切分、重放进内存，构造 `KVStore` 时自动执行
 - **崩溃安全**：每条写操作 `fflush` 落盘。进程被 `TerminateProcess` 强杀后重启，已确认的写操作全部恢复（实测 100/100）
+- **残缺尾行处理**：启动时若 WAL 最后一行没有换行（写到一半被杀），停止重放并把半截从文件中截掉，防止下一条记录与之粘连
 - `FileHandle`：RAII 管理 `FILE*`，禁止拷贝、支持移动
 - 纯内存模式：WAL 路径传空字符串即可关闭日志
 
@@ -47,7 +48,10 @@ kvdb/
 │   ├── w3_recover_step1.cpp   # Recover 第一步：逐行读 WAL
 │   ├── w3_recover_step2.cpp   # Recover 第二步：切分并重放进 map
 │   ├── w4_crash_write.cpp     # 崩溃测试：写 100 条后 TerminateProcess 强杀
-│   └── w4_crash_verify.cpp    # 崩溃测试：重启，数恢复了几个 key
+│   ├── w4_crash_verify.cpp    # 崩溃测试：重启，数恢复了几个 key（可传 WAL 路径）
+│   ├── w4_torn_make.cpp       # 残缺尾行：造一个最后一行没有换行的 WAL
+│   ├── w4_torn_append.cpp     # 残缺尾行：启动后追加一条记录，验证不粘连
+│   └── w4_recover_rewrite.cpp # 练习：闭卷重写独立版 Recover
 ├── bench/                 # sizeof / 位运算小实验
 ├── data/                  # WAL 文件（运行时生成，不入库）
 ├── CMakeLists.txt
@@ -97,6 +101,14 @@ erase city again (should miss)-> FAIL : key not found
 
 修复前的结果说明 `fwrite` 只写入了 stdio 缓冲区，进程被杀即丢失；加上 `fflush` 后，"返回 OK"才成为真实承诺。断电级防护（`_commit` / `fsync`）尚未加入。
 
+残缺尾行测试（`w4_torn_make` 造出无换行的尾行 `P\tk7`，`w4_torn_append` 启动后追加 `k8`，再重启验证）：
+
+| 条件 | 重启后的结果 |
+|---|---|
+| 修复前 | 尾行被当成 `k7 = ""` 接受，凭空多出一个 key |
+| 只跳过、不截断 | `k8` 粘连到坏行上：`k8` 丢失，出现假 key `k7P = "k8"` |
+| 跳过 + 截断（当前） | 文件干净，`k1`、`k2`、`k8` 正常恢复 |
+
 ## 性能数字（本机实测，MSVC Release）
 
 | 指标 | 数值 |
@@ -110,7 +122,7 @@ erase city again (should miss)-> FAIL : key not found
 
 - [x] A1–A3：读 WAL、重放进 map、修 `Erase` 顺序（2026-12-15）
 - [x] A4-1 / A4-2：`Recover` 接入构造函数；崩溃测试 + `fflush`（2026-12-16）
-- [ ] A4-3：残缺尾行识别（写到一半被杀，最后一行无 `\n`）+ 断电级 `_commit`
+- [x] A4-3：残缺尾行识别 + 截断（2026-12-17）；断电级 `_commit` 只讲概念，未实现
 - [ ] A5–A6：`Scan()`；QPS / 恢复耗时 / WAL 大小三个数字
 - [ ] B：`kvcli` 命令行 + Python Agent 把记忆存进 kvdb
 - [ ] C：README 完善、3 分钟 demo、设计决策清单
@@ -124,4 +136,5 @@ erase city again (should miss)-> FAIL : key not found
 | [W1-复习卡.md](W1-复习卡.md) | `count_char` / `starts_with` / `max_of` / `sum_of`，六个坑 |
 | [W3-函数速查.md](W3-函数速查.md) | `fopen` / `fgets` / `strtok` / `map` 等函数逐个拆解，`feof` 坑 |
 | [W3-复习卡.md](W3-复习卡.md) | WAL 重放、操作顺序规则、五个知识点、自测题 |
-| [W4-复习卡.md](W4-复习卡.md) | `kv_store.cpp` 结构问答、三种死法、`fflush` 实验、自测 10 题 |
+| [W4-复习卡.md](W4-复习卡.md) | `kv_store.cpp` 结构问答、三种死法、`fflush` 实验、残缺尾行、自测 14 题 |
+| [设计决策表.md](设计决策表.md) | 每个设计选择：为什么、代价、证据（面试被追问时按这张答） |

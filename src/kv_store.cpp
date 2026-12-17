@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <utility>
 #include <cstring>
-
+#include <io.h>
 
 namespace kvdb {
 
@@ -21,11 +21,22 @@ KVStore::KVStore(std::string wal_path) {
 KVStore::~KVStore() = default;   // wal_ 是 FileHandle，析构时自动 fclose
 
 void KVStore::Recover() {
-    FileHandle reader(wal_path_.c_str(),"rb");
+    FileHandle reader(wal_path_.c_str(),"rb+");
     if(!reader.valid())return;
     FILE* fp=reader.get();
     char buf[512];
+    long good=0;
     while(std::fgets(buf,512,fp)!= nullptr){
+
+        int len=std::strlen(buf);
+
+        if(len==0||buf[len-1]!='\n'){//判断是否完整
+            if(std::feof(fp)){//截断文件
+                _chsize_s(_fileno(fp), good);
+            }
+           break;
+        }
+        good+=len;
         buf[std::strcspn(buf,"\r\n")]='\0';
         char* op=std::strtok(buf,"\t");
         char* key=std::strtok(nullptr,"\t");

@@ -40,7 +40,6 @@ target_link_libraries(w2_pointer PRIVATE kvdb_core)
 
 add_executable(w3_recover_step1 src/w3_recover_step1.cpp)
 
-
 add_executable(w3_recover_step2 src/w3_recover_step2.cpp)
 
 
@@ -49,3 +48,10 @@ target_link_libraries(w4_crash_write PRIVATE kvdb_core)
 
 add_executable(w4_crash_verify src/w4_crash_verify.cpp)
 target_link_libraries(w4_crash_verify PRIVATE kvdb_core)
+
+add_executable(w4_recover_rewrite src/w4_recover_rewrite.cpp)
+
+add_executable(w4_torn_make src/w4_torn_make.cpp)
+
+add_executable(w4_torn_append src/w4_torn_append.cpp)
+target_link_libraries(w4_torn_append PRIVATE kvdb_core)
