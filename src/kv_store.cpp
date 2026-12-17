@@ -4,6 +4,7 @@
 #include <utility>
 #include <cstring>
 #include <io.h>
+#include <string>
 
 namespace kvdb {
 
@@ -26,28 +27,31 @@ void KVStore::Recover() {
     FILE* fp=reader.get();
     char buf[512];
     long good=0;
+    std::string line;
     while(std::fgets(buf,512,fp)!= nullptr){
-
-        int len=std::strlen(buf);
-
-        if(len==0||buf[len-1]!='\n'){//判断是否完整
-            if(std::feof(fp)){//截断文件
+        line+=buf;
+        if(line.empty()||line.back()!='\n'){
+            if(std::feof(fp)){
                 _chsize_s(_fileno(fp), good);
+                break;
             }
-           break;
+            continue;
         }
-        good+=len;
-        buf[std::strcspn(buf,"\r\n")]='\0';
-        char* op=std::strtok(buf,"\t");
+        good+=(long)line.size();
+        line.pop_back();
+        if(!line.empty()&&line.back()=='\r')line.pop_back();
+
+        char* op=std::strtok(&line[0],"\t");
         char* key=std::strtok(nullptr,"\t");
         char* val=std::strtok(nullptr,"\t");
-        if(op== nullptr||key== nullptr)continue;
-        if(op[0]=='P'){
-            map_[key]=val ? val:"";
-        }else if(op[0]=='D'){
-            map_.erase(key);
+        if(op!= nullptr&&key!= nullptr) {
+            if (op[0] == 'P') {
+                map_[key] = val ? val : "";
+            } else if (op[0] == 'D') {
+                map_.erase(key);
+            }
         }
-
+        line.clear();
     }
 }
 Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
