@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "kvdb/file_handle.h"
 #include "kvdb/slice.h"
@@ -29,6 +30,7 @@ public:
     Status Put(const Slice& key, const Slice& value);
     Status Get(const Slice& key, std::string* value) const;   // 输出参数，省一次拷贝
     Status Erase(const Slice& key);
+    std::vector<std::string> Scan() const;
 
     size_t size() const { return map_.size(); }
     uint64_t wal_bytes() const { return wal_bytes_; }

@@ -107,5 +107,15 @@ Status KVStore::Erase(const Slice& key) {
     map_.erase(it);
     return Status::OK();
 }
+    std::vector<std::string> KVStore::Scan() const {
+        std::vector<std::string> keys;
+        // 遍历 map_，把每个 kv.first 放进 keys
+        for(const auto& kv:map_){
+            keys.push_back(kv.first);
+        }
+
+
+        return keys;
+    }
 
 }  // namespace kvdb

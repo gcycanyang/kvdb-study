@@ -39,7 +39,7 @@
 | A3 | 修 `Erase` 顺序（先查存在，再写日志） | 3h | ☑ 12/15 |
 | A4 | 崩溃测试：写到一半强杀，重启看能否恢复 | 12h | ☑ 12/17 进程崩溃（`fflush`）+ 残缺尾行（跳过并截断）；`_commit` 只讲概念 |
 | A4-4 | 超长记录：value 超过 511 字节时 `fgets` 读半截，`Recover` 会停下导致后面的记录全部丢失（12/17 实测：3 条 → 重启 0 条）。改为把整行拼进 `std::string` 再解析 | 1h | ☑ 12/17 修复后 600 字节 value 重启恢复 3 条；残缺尾行、崩溃测试回归通过 |
-| A5 | 加 `Scan()`：遍历所有 key | 6h | ☐ |
+| A5 | 加 `Scan()`：遍历所有 key | 6h | ☑ 12/18 声明在 `kv_store.h` public 区，实现遍历 `map_` 取 `kv.first`，`const` 只读、不写 WAL、不排序；`w5_scan_test` 三条验收通过（crash.wal 100 / 空库 0 / Put 两条删一条剩 `a`） |
 | A6 | 三个数字：QPS、恢复耗时、WAL 文件大小 | 10h | ☐ |
 | A7 | 缓冲：卡住、重写、想不通。**可选**（有余力再做）：WAL 记录加 CRC32 + 长度前缀，恢复时中间损坏报错而不是静默跳过 | 13h | ☐ |
 
@@ -156,7 +156,7 @@
 - A4-2：崩溃测试 `w4_crash_write`（100 条 Put 后 `TerminateProcess` 强杀）+ `w4_crash_verify`。修复前：100 个 OK、磁盘 0 字节、恢复 0；`AppendWal` 加 `fflush` 后：磁盘 1180 字节、恢复 100
 - A4-3（12/17）：残缺尾行——`Recover` 对没有 `\n` 的尾行停止重放，并用 `feof` 确认到达文件末尾后，以 `_chsize_s` 把半截截掉。实验：半截 `P\tk7` 原本会造出假 key，并让下一条 `k8` 粘连丢失；修复后文件干净、`k8` 正常恢复
 
-**下一步**：前 30 分钟关书重写**新的** `Recover`（带 `line` 拼接和三岔路口）→ A5 `Scan()`——遍历所有 key（B 阶段的 `kvcli scan` 要用）
+**下一步**：A6 三个数字（QPS、恢复耗时、WAL 文件大小）。周日 12/20 议程见上。
 
 ---
 
@@ -166,3 +166,4 @@
 - **12/15 晚** A4-1 进行中：`Recover()` 接入构造函数，编译通过。发现 `Recover` 对空 value 会崩（`val == nullptr`），待修；`main.cpp` 待加恢复打印。`从零讲解.md` 第 4 章已重写为当前代码。
 - **12/16** A4-1 收尾 + A4-2 通过。手敲崩溃测试：`_Exit` 在 Windows 上仍会刷缓冲区（实验推翻了预测），改用 `TerminateProcess` 后——100 个 OK、磁盘 0 字节、恢复 0；`AppendWal` 加 `fflush` 后——磁盘 1180 字节、恢复 100。三个发现：`fwrite` ≠ 落盘、`_Exit` 不是真强杀、`fflush` 才兑现 OK 的承诺。
 - **12/17** 闭卷重写 `Recover`（独立函数版，第一遍照抄作废；第二遍 4 个 bug：`strtok` 首参传 `nullptr` 崩溃、打开失败时 `fclose(nullptr)`、缺 `return`、没计数）。A4-3 残缺尾行三步：识别（无 `\n` 即停）→ 粘连实验（`k8` 丢失、出现假 key `k7P`）→ 截断（`"rb+"` + `_chsize_s`，`feof` 区分"残缺尾行"和"超长行"）→ 修复后 `k8` 正常恢复。晚上 A4-4：发现 600 字节 value 会让重启后 0 条恢复（`fgets` 只读 511 字节，被当成坏行后 `break`）；改为把分段读入的内容拼进 `std::string` 再解析，三岔路口（完整 / 残缺尾行 / 记录太长），修复后 3 条全部恢复，残缺尾行与崩溃测试回归通过。
+- **12/18** 闭卷重写 `Recover`（`w4_newrecover_rewrite.cpp`）：第一版 7 处错——4 处编译（`valid` 少括号、`erase[key]`、缺 `<cstring>`/`<io.h>`）、3 处逻辑（`\r` 判断方向反、`op||key`、空 value 未处理，后两处是 12/16 修过又回来的）。修复过程中把第 22 行的 `line.empty()` 误改成 `!line.empty()`，导致五个文件全部 0 条、`torn_cut.wal` 被截成 0 字节——`good` 没累加就把文件砍光。改回后五个文件（crash / torn / long / badmid / torn_cut）全部与预测一致。两个破坏性实验：去掉 `continue` → `long1` 静默截成 502 字符、map size 不变；去掉 `pop_back` → value 带换行、不报错。A5 `Scan()` 加入 `KVStore`，`w5_scan_test` 通过。课堂完成《W4-Recover纸上跟踪》。
