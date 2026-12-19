@@ -61,3 +61,6 @@ target_link_libraries(w4_newrecover_rewrite PRIVATE kvdb_core)
 
 add_executable(w5_scan_test src/w5_scan_test.cpp)
 target_link_libraries(w5_scan_test PRIVATE kvdb_core)
+
+add_executable(w6_bench src/w6_bench.cpp)
+target_link_libraries(w6_bench PRIVATE kvdb_core)

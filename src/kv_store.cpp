@@ -53,6 +53,7 @@ void KVStore::Recover() {
         }
         line.clear();
     }
+    wal_bytes_=(uint64_t)good;
 }
 Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
     if (!wal_enabled_) return Status::OK();// 纯内存模式，不写日志
