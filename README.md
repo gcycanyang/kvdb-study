@@ -16,6 +16,7 @@
 - **`Scan()`**：返回全部 key（只读遍历内存索引，不写 WAL、不排序）
 - `FileHandle`：RAII 管理 `FILE*`，禁止拷贝、支持移动
 - 纯内存模式：WAL 路径传空字符串即可关闭日志
+- **单线程**：当前版本按单线程访问设计，`KVStore` 内没有锁，不支持多线程并发读写
 
 ## 架构
 
@@ -75,6 +76,8 @@ cmake --build build
 
 Windows 命令行需先加载 VS 环境：
 `"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"`
+
+代码依赖 Windows 的 `<io.h>`（`_chsize_s` / `_filelength`），目前只在 Windows / MSVC 2022 上构建和实测过，未验证其他平台。
 
 ## 验证
 
