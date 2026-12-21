@@ -36,6 +36,9 @@ public:
     uint64_t wal_bytes() const { return wal_bytes_; }
 
 private:
+    Status status_;
+    bool wal_failed_=false;
+
     std::string wal_path_;
     void Recover();
     // [写路径] 追加一条记录到 WAL。格式：op<TAB>key<TAB>value<NEWLINE>

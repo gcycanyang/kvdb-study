@@ -41,7 +41,7 @@
 | A4-4 | 超长记录：value 超过 511 字节时 `fgets` 读半截，`Recover` 会停下导致后面的记录全部丢失（12/17 实测：3 条 → 重启 0 条）。改为把整行拼进 `std::string` 再解析 | 1h | ☑ 12/17 修复后 600 字节 value 重启恢复 3 条；残缺尾行、崩溃测试回归通过 |
 | A5 | 加 `Scan()`：遍历所有 key | 6h | ☑ 12/18 声明在 `kv_store.h` public 区，实现遍历 `map_` 取 `kv.first`，`const` 只读、不写 WAL、不排序；`w5_scan_test` 三条验收通过（crash.wal 100 / 空库 0 / Put 两条删一条剩 `a`） |
 | A6 | 三个数字：QPS、恢复耗时、WAL 文件大小 | 10h | ☑ 12/19 `w6_bench`：Put ≈ 19–22 万次/秒（每次 fflush），Get ≈ 1,000–1,150 万次/秒，恢复 10 万条 ≈ 33 ms，WAL 10 万条 = 1,577,780 B 与公式逐字节一致；顺手修了 `wal_bytes()` 重启后为 0 |
-| A6b | fail closed 两处：① 打开或 Recover 失败时不以空库启动（加 `status_` 成员，Put/Get/Erase 返回错误）；② WAL 写入出错后置 `wal_failed_`，拒绝后续写入；顺手 `long good` 改 `long long` | 2h | ☐ 12/21 做（12/20 定，从 A 阶段剩余 12h 出） |
+| A6b | fail closed 两处：① 打开或 Recover 失败时不以空库启动（加 `status_` 成员，Put/Get/Erase 返回错误）；② WAL 写入出错后置 `wal_failed_`，拒绝后续写入；顺手 `long good` 改 `long long` | 2h | ☑ 12/21 完成：`status_` 两处置位（构造 wal 打不开 → `wal open failed`；Recover 的 reader 打不开 → `recover open failed`），Put/Get/Erase 开头 `if (!status_.ok()) return status_;`；`wal_failed_` 在短写/fflush 失败两个 `return` 前置位，AppendWal 开头检查；`long good` → `long long`。`w7_a6b_test` 通过：坏路径 Put/Get/Erase 全部 code=2 `wal open failed`、`v` 不变，正常库照常；ACL 只拒读数据模拟 reader 失败 → `recover open failed` |
 | A7 | WAL 记录加 CRC32 + 长度前缀：恢复时中间损坏返回 Corruption 而不是静默跳过；旧格式夹具重新生成或按版本字节兼容 | 13h | ☐ 12/20 定全做：12/21–12/23 做，排在 B 阶段之前（格式先定，Base64 与 demo 建在最终格式上）；小时来源 A 阶段剩余 7h + C5 缓冲 6h |
 
 **A 阶段验收**：跑 1000 次 Put，强杀进程，重启后 1000 条数据一条不少。
@@ -156,7 +156,7 @@
 
 ---
 
-## 当前状态（2026-12-20）
+## 当前状态（2026-12-21）
 
 **背景（简历用）**：统招全日制专升本，本科大三（2028 届）。已完成的 Java 项目《苍穹外卖》（Spring Boot / MySQL / Redis，在 Gitee）作为简历第二项，D2 时复习其八股。薪资基准：第一份 10–18k（杭/深），郑州底线 7k。
 
@@ -205,3 +205,4 @@
 - **12/18** 闭卷重写 `Recover`（`w4_newrecover_rewrite.cpp`）：第一版 7 处错——4 处编译（`valid` 少括号、`erase[key]`、缺 `<cstring>`/`<io.h>`）、3 处逻辑（`\r` 判断方向反、`op||key`、空 value 未处理，后两处是 12/16 修过又回来的）。修复过程中把第 22 行的 `line.empty()` 误改成 `!line.empty()`，导致五个文件全部 0 条、`torn_cut.wal` 被截成 0 字节——`good` 没累加就把文件砍光。改回后五个文件（crash / torn / long / badmid / torn_cut）全部与预测一致。两个破坏性实验：去掉 `continue` → `long1` 静默截成 502 字符、map size 不变；去掉 `pop_back` → value 带换行、不报错。A5 `Scan()` 加入 `KVStore`，`w5_scan_test` 通过。课堂完成《W4-Recover纸上跟踪》。
 - **12/19** A6 三个数字：手敲 `w6_bench`（`steady_clock` 计时、`_filelength(_fileno())` 取文件大小）。第一次运行全部无效——CLion 工作目录在 build 目录，`data/` 不存在，`Put` 返回的 `Status` 被扔掉导致静默失败；改为统计 `failed` 并把工作目录改回 `D:\kvdb` 后正常。结果：Put ≈ 19–22 万次/秒，Get ≈ 1,000–1,150 万次/秒，恢复 10 万条 ≈ 33 ms，WAL 大小 11780 / 137780 / 1577780 与公式 N×4 + 2×Σlen(key) 逐字节一致。预测对账：Get 比 Put 快 35–100 倍（预测 10 倍，低估）；恢复耗时不是每步涨 100 倍；首轮 Recover 1000 条要 13 ms，第二轮只要 0.5 ms，且同一轮内第二次打开与第一次相当——13 ms 是一次性开销，不是 Recover 的固定开销，上一轮"固定开销 13 ms"的结论作废。修复 `wal_bytes()` 重启后为 0：`Recover()` 末尾加 `wal_bytes_ = good`。LeetCode 73 矩阵置零（O(1) 空间标记法）。新增《W5-复习卡》（易错表、三岔路口、Scan、三个数字、测量方法、自测 14 题）。`fflush` 代价实验（临时副本，不动源文件）：预测 100 倍，实测约 6 倍（Put 17–22 万 → 109–128 万次/秒）。首次打开刚写完的文件偶发多出约 10 ms 再次出现，结论从"一次性"改为"时有时无、原因未确认"。
 - **12/20（周日复盘）** 模拟面试 4 题：第 2 题「Put 返回 OK 承诺什么」答成"只到 stdio 缓冲区"，这是 12/16 修过的 bug 的残留误解，已纠正（OK = fflush 成功，数据在页缓存；不承诺断电）。评估 12/19 外部审查（ChatGPT）：7 条技术点对照源码核实属实；最有价值的是指出 C5「6 次 fwrite 后逐个强杀」不成立（数据在 stdio 缓冲区），改为逐字节截断法。三项决定：B4d 定为检索 13h + 小评测集 2h；A6b 两处 fail closed 2h；Linux 编译 3h。README 补"单线程"与"Windows/MSVC 实测"。B6 缓冲 19h → 3h，A7 降级为不做。晚：用户要求可选项全做，改为 A7 提前到 B 阶段之前（12/21–12/23，13h = A 阶段剩余 7h + C5 借 6h），SSE 纳入 B4c（B6 归零），周日问句扩为 8 问。晚：抖音 AI 训练岗视频（ChatGPT 式市场总结半真半假）；核实后记入议程第 13 项，主线不变。
+- **12/21** A6b 完成（fail closed 两处 + `long long`）。手敲：`wal_failed_` 先放错到成功路径（第 75 行）→ 改到短写/fflush 两个 `return` 前；`status_` 两处置位（构造 + Recover），Put/Get/Erase 开头检查。中途两个理解卡点：`return` 是结束函数不是输出（第 59 行 `!wal_enabled_` 直接返回 OK，纯内存模式只写内存不写文件）；`wal_failed_` 是给下一次调用看的（返回的 Status 只属于本次调用）。验证：`w7_a6b_test` 坏路径三函数全 code=2、`v=untouched`；临时文件 `icacls /deny RD` 模拟 reader 失败 → `recover open failed`。

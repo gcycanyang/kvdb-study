@@ -64,3 +64,6 @@ target_link_libraries(w5_scan_test PRIVATE kvdb_core)
 
 add_executable(w6_bench src/w6_bench.cpp)
 target_link_libraries(w6_bench PRIVATE kvdb_core)
+
+add_executable(w7_a6b_test src/w7_a6b_test.cpp)
+target_link_libraries(w7_a6b_test PRIVATE kvdb_core)
