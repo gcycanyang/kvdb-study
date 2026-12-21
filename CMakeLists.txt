@@ -20,6 +20,7 @@ endif()
 # ---- 核心库：之后 storage / net 都往里加 ----
 add_library(kvdb_core
   src/kv_store.cpp
+  src/crc32.cpp
 )
 target_include_directories(kvdb_core PUBLIC include)
 
@@ -67,3 +68,7 @@ target_link_libraries(w6_bench PRIVATE kvdb_core)
 
 add_executable(w7_a6b_test src/w7_a6b_test.cpp)
 target_link_libraries(w7_a6b_test PRIVATE kvdb_core)
+
+
+add_executable(w7_crc_test src/w7_crc_test.cpp)
+target_link_libraries(w7_crc_test PRIVATE kvdb_core)
