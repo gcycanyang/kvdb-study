@@ -42,7 +42,7 @@
 | A5 | 加 `Scan()`：遍历所有 key | 6h | ☑ 12/18 声明在 `kv_store.h` public 区，实现遍历 `map_` 取 `kv.first`，`const` 只读、不写 WAL、不排序；`w5_scan_test` 三条验收通过（crash.wal 100 / 空库 0 / Put 两条删一条剩 `a`） |
 | A6 | 三个数字：QPS、恢复耗时、WAL 文件大小 | 10h | ☑ 12/19 `w6_bench`：Put ≈ 19–22 万次/秒（每次 fflush），Get ≈ 1,000–1,150 万次/秒，恢复 10 万条 ≈ 33 ms，WAL 10 万条 = 1,577,780 B 与公式逐字节一致；顺手修了 `wal_bytes()` 重启后为 0 |
 | A6b | fail closed 两处：① 打开或 Recover 失败时不以空库启动（加 `status_` 成员，Put/Get/Erase 返回错误）；② WAL 写入出错后置 `wal_failed_`，拒绝后续写入；顺手 `long good` 改 `long long` | 2h | ☑ 12/21 完成：`status_` 两处置位（构造 wal 打不开 → `wal open failed`；Recover 的 reader 打不开 → `recover open failed`），Put/Get/Erase 开头 `if (!status_.ok()) return status_;`；`wal_failed_` 在短写/fflush 失败两个 `return` 前置位，AppendWal 开头检查；`long good` → `long long`。`w7_a6b_test` 通过：坏路径 Put/Get/Erase 全部 code=2 `wal open failed`、`v` 不变，正常库照常；ACL 只拒读数据模拟 reader 失败 → `recover open failed` |
-| A7 | WAL 记录加 CRC32 + 长度前缀：恢复时中间损坏返回 Corruption 而不是静默跳过；旧格式夹具重新生成或按版本字节兼容 | 13h | ◐ 12/21 起（12/21–12/23，13h = A 阶段剩余 7h + C5 缓冲 6h；排在 B 阶段之前）——**12/21 已做**：① 设计定稿：文件头 4 字节魔数 `KVW1`（由 `AppendWal` 首次写、用 `_filelengthi64 == 0` 判断）；记录 = `[length u32][crc32 u32][payload]`，length = payload 字节数，crc32 只算 payload；payload = `op(1) | klen(4) | key | vlen(4) | value`；`length == 0` 或 > 64MB → Corruption；② `crc32.h/cpp` 查表法通过标准校验值（CBF43926 / 00000000 / 3610A686），`w7_crc_test` 通过。**未做**：`AppendWal` / `Recover` 改新格式、旧夹具重新生成、新格式测试 |
+| A7 | WAL 记录加 CRC32 + 长度前缀：恢复时中间损坏返回 Corruption 而不是静默跳过；旧格式夹具重新生成或按版本字节兼容 | 13h | ☑ 12/22 完成（12/21 设计 + CRC32；12/22 改写 + 夹具 + 测试）。**写**：一条记录 = `[length u32][crc32 u32][payload]` 拼进同一个 `vector<char>`、一次 `fwrite`（header 与 payload 同生共死）；空文件首次写先补 `KVW1` 魔数（`_filelengthi64 == 0` 判断）；payload > 64MB → Invalid。**读**：空文件 → 空库；魔数不对 / length == 0 或 > 64MB / CRC 不符 / 解析越界 → Corruption；剩余 < 8 或 < 8+length → 残缺尾 break、截断到 good（good 从 4 起，`wal_bytes_` 含魔数）；`status_` 非 OK 后 Put/Get/Erase 全被挡。**验证**：`w7_wal_test` 19 PASS（布局 23B / length 11 / CRC、roundtrip、bad magic、length 0、0xFFFFFFFF、crc mismatch、torn payload 截 68、torn header 截 25、截断后还能追加）；`w7_fixtures` 8 PASS（torn 67→56→46、torn_cut 46、long 626、badmid Corruption）；`w4_crash_write` 强杀 → `w4_crash_verify` 100、`w5_scan_test` 100（crash.wal 2484B）、`w4_torn_append` 3。新格式 `w6_bench`：Put 11–18 万/s、Get 1100–1950 万/s、Recover 10 万 ≈ 28 ms、WAL 10 万 = 2,877,784 B。教训：改 `kv_store.cpp` 后所有 target 都要重链接（老 exe 不会自己更新）|
 
 **A 阶段验收**：跑 1000 次 Put，强杀进程，重启后 1000 条数据一条不少。
 
@@ -156,7 +156,7 @@
 
 ---
 
-## 当前状态（2026-12-21）
+## 当前状态（2026-12-22）
 
 **背景（简历用）**：统招全日制专升本，本科大三（2028 届）。已完成的 Java 项目《苍穹外卖》（Spring Boot / MySQL / Redis，在 Gitee）作为简历第二项，D2 时复习其八股。薪资基准：第一份 10–18k（杭/深），郑州底线 7k。
 
@@ -180,6 +180,7 @@
 14. ☑ 12/20 晚第二份外部审查（大白话版：短期 AI 应用/后端 → 长期 AI Infra；高薪与稳定分开理解）评判：方向与现计划一致，不推翻任何安排。吸收：能力复利 vs 框架折旧；值钱的是解决新人解决不了的问题；视频 loss 3.11→3.06 不能说明模型变好。打折扣：其时间表「工作 1–2 年考研」与「工作 2–5 年深入系统」重叠（读研那 2–3 年要算进去，5 年后 = 研究生毕业后 1–3 年）；「AI Infra 当前门槛更高」不精确，本科可投的 Infra 实习存在，对冲线就是为此；考研方向（体系结构 / 系统 / 分布式）2029 年申请时再定，现在不研究；「参与真实生产系统」在拿到实习前用「把 kvdb 当生产系统做」替代（C2b 社区审查、C5 截断法）。
 15. ☑ 12/20 定：新增《课堂自学清单.md》（不计入每天 8h，白天上课没电脑时用）。六板块轮换，每天 2 块（1 门 408 + 1 个技术块），周六小测、周日复盘；检验方式：平时「考我」出题、周六 10 题闭卷。
 16. ☐ 12/21 晚外部输入：抖音面经《12.9 面试》16 题（Java 智能客服 / RAG 方向，原帖 https://v.douyin.com/LJbuicO6iWE/ ）。全部围绕 RAG 应用层：项目流程、意图分析、向量数据库、Redis、RAG/RAGFlow、LangChain4j vs LangChain、MCP vs Function Calling、幻觉怎么发现/解决、文本切分、RAG 效果、召回率/精准率、重排模型、Python、分布式/微服务、能否胜任。**不考 WAL/CRC**。对照现计划：B4/B4d 覆盖向量检索、切分、效果评测（recall@3）；B4b LangGraph 覆盖「会一个 Agent 框架」；D2 八股覆盖 MCP/Function Calling；《苍穹外卖》的 Redis 归 D2 复习。**未覆盖**：意图分析、RAGFlow、重排模型、分布式/微服务（计划明确暂不学）。周日决定：D 阶段前要不要加一份「AI 应用层面经概念」小抄（只背概念 + 用自己的项目举例，不改主线、不砍 A7/B 阶段）。另：12/20 手动数 JD 的 4 条里 2 条创作类 Agent、2 条 Agent 运行时/平台后端，两类都要有准备。
+17. ☐ 12/22 晚外部输入：培训班批量产出 AI Agent 人才、短视频大量 Agent 教程 → 用户想「避开这些人、学真正无法替代的、改路线」。当场结论：路线不变——培训班批量产出的是同质化的应用层调用者（会调框架、会拼 demo），kvdb 的底层细节（WAL / CRC / 一次 fwrite / 长度前缀防粘连）正是差异点；12/15 脉脉报告 AI 技术底座供需比 0.71，比 AI 应用 1.32 更缺人。周日决定：简历 / README 的差异化表述怎么强调「底层」，不改主线、不砍 A7/B 阶段。
 
 **已完成**：
 - 四件套：`count_char` / `starts_with` / `max_of` / `sum_of`
@@ -193,7 +194,7 @@
 - A4-2：崩溃测试 `w4_crash_write`（100 条 Put 后 `TerminateProcess` 强杀）+ `w4_crash_verify`。修复前：100 个 OK、磁盘 0 字节、恢复 0；`AppendWal` 加 `fflush` 后：磁盘 1180 字节、恢复 100
 - A4-3（12/17）：残缺尾行——`Recover` 对没有 `\n` 的尾行停止重放，并用 `feof` 确认到达文件末尾后，以 `_chsize_s` 把半截截掉。实验：半截 `P\tk7` 原本会造出假 key，并让下一条 `k8` 粘连丢失；修复后文件干净、`k8` 正常恢复
 
-**下周（12/21–12/27，项目约 33h）**：12/21 A6b 2h + A7 起 3h → 12/22–12/23 A7 共 10h → 12/24 Linux 3h + B1a 起 2h → 12/25 B1a 完 2h + B2a 3h → 12/26 B1b 4h + B2b 起 1h → 12/27 B2b 完 3h + 复盘。12/27 验收：A7 通过（中间损坏返回 Corruption、残缺尾行仍截断、旧夹具回归），Linux 五个夹具通过，kvcli 四条命令 + Python 封装（Base64）能跑。
+**下周（12/21–12/27，项目约 33h）**：12/21 A6b 2h + A7 起 3h → 12/22–12/23 A7 共 10h → 12/24 Linux 3h + B1a 起 2h → 12/25 B1a 完 2h + B2a 3h → 12/26 B1b 4h + B2b 起 1h → 12/27 B2b 完 3h + 复盘。12/27 验收：A7 通过（中间损坏返回 Corruption、残缺尾行仍截断、旧夹具回归），Linux 五个夹具通过，kvcli 四条命令 + Python 封装（Base64）能跑。（12/22 晚 A7 已提前完成 → 12/23 起可开 B1a：`kvcli.exe` 的 `put`/`get`。）
 
 ---
 
@@ -207,3 +208,4 @@
 - **12/19** A6 三个数字：手敲 `w6_bench`（`steady_clock` 计时、`_filelength(_fileno())` 取文件大小）。第一次运行全部无效——CLion 工作目录在 build 目录，`data/` 不存在，`Put` 返回的 `Status` 被扔掉导致静默失败；改为统计 `failed` 并把工作目录改回 `D:\kvdb` 后正常。结果：Put ≈ 19–22 万次/秒，Get ≈ 1,000–1,150 万次/秒，恢复 10 万条 ≈ 33 ms，WAL 大小 11780 / 137780 / 1577780 与公式 N×4 + 2×Σlen(key) 逐字节一致。预测对账：Get 比 Put 快 35–100 倍（预测 10 倍，低估）；恢复耗时不是每步涨 100 倍；首轮 Recover 1000 条要 13 ms，第二轮只要 0.5 ms，且同一轮内第二次打开与第一次相当——13 ms 是一次性开销，不是 Recover 的固定开销，上一轮"固定开销 13 ms"的结论作废。修复 `wal_bytes()` 重启后为 0：`Recover()` 末尾加 `wal_bytes_ = good`。LeetCode 73 矩阵置零（O(1) 空间标记法）。新增《W5-复习卡》（易错表、三岔路口、Scan、三个数字、测量方法、自测 14 题）。`fflush` 代价实验（临时副本，不动源文件）：预测 100 倍，实测约 6 倍（Put 17–22 万 → 109–128 万次/秒）。首次打开刚写完的文件偶发多出约 10 ms 再次出现，结论从"一次性"改为"时有时无、原因未确认"。
 - **12/20（周日复盘）** 模拟面试 4 题：第 2 题「Put 返回 OK 承诺什么」答成"只到 stdio 缓冲区"，这是 12/16 修过的 bug 的残留误解，已纠正（OK = fflush 成功，数据在页缓存；不承诺断电）。评估 12/19 外部审查（ChatGPT）：7 条技术点对照源码核实属实；最有价值的是指出 C5「6 次 fwrite 后逐个强杀」不成立（数据在 stdio 缓冲区），改为逐字节截断法。三项决定：B4d 定为检索 13h + 小评测集 2h；A6b 两处 fail closed 2h；Linux 编译 3h。README 补"单线程"与"Windows/MSVC 实测"。B6 缓冲 19h → 3h，A7 降级为不做。晚：用户要求可选项全做，改为 A7 提前到 B 阶段之前（12/21–12/23，13h = A 阶段剩余 7h + C5 借 6h），SSE 纳入 B4c（B6 归零），周日问句扩为 8 问。晚：抖音 AI 训练岗视频（ChatGPT 式市场总结半真半假）；核实后记入议程第 13 项，主线不变。
 - **12/21** A6b 完成（fail closed 两处 + `long long`）。手敲：`wal_failed_` 先放错到成功路径（第 75 行）→ 改到短写/fflush 两个 `return` 前；`status_` 两处置位（构造 + Recover），Put/Get/Erase 开头检查。中途两个理解卡点：`return` 是结束函数不是输出（第 59 行 `!wal_enabled_` 直接返回 OK，纯内存模式只写内存不写文件）；`wal_failed_` 是给下一次调用看的（返回的 Status 只属于本次调用）。验证：`w7_a6b_test` 坏路径三函数全 code=2、`v=untouched`；临时文件 `icacls /deny RD` 模拟 reader 失败 → `recover open failed`。**A7 开始**：定稿新 WAL 格式（`KVW1` + `[length][crc32][payload]`，payload = `op|klen|key|vlen|value`，CRC 只算 payload，length 上限 64MB；旧夹具重新生成、不写旧格式兼容）；`crc32.cpp` 查表法通过标准校验值。剩：`AppendWal`/`Recover` 改写、夹具重新生成。
+- **12/22** 白天：课堂背诵卡（TCP 三次握手/四次挥手、HTTP、Python subprocess）。晚 21:50 起 A7 主体：`AppendWal` 整条记录一个 buffer 一次 `fwrite`；`Recover` 四岔路口（正常 / 残缺尾 / length 不合理 / CRC 不符）。三个坑：① `AppendWal` 末尾漏 `wal_bytes_ += written; return Status::OK();` → 未定义行为 → `w6_bench` 抛 `std::length_error`（0xe06d7363）；② `w7_wal_test` 第一次跑 cwd 是 `cmake-build-release`（没有 `data/`）→ 全 FAIL + 空 vector `memcpy` 崩 0xC0000005，working directory 改回 `D:\kvdb` 后 19 PASS；③ `w4_crash_write.exe` 是 12/16 的旧 exe（文本格式）→ 生成的 crash.wal 还是文本、scan size = 0，重新 link 后 100。数字：`w6_bench` 24784 / 267784 / 2877784（4 + Σ(17+klen+vlen) 全对）、crash.wal 2484；夹具 torn 67→56→46、torn_cut 46、long 626、badmid 67；`w7_fixtures` 8 PASS、`w4_torn_append` 3。晚插曲：用户被「培训班批量产 Agent」撬动想改路线 → 记周日议程第 17 项，主线不动。

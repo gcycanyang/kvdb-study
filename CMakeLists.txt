@@ -72,3 +72,9 @@ target_link_libraries(w7_a6b_test PRIVATE kvdb_core)
 
 add_executable(w7_crc_test src/w7_crc_test.cpp)
 target_link_libraries(w7_crc_test PRIVATE kvdb_core)
+
+add_executable(w7_wal_test src/w7_wal_test.cpp)
+target_link_libraries(w7_wal_test PRIVATE kvdb_core)
+
+add_executable(w7_fixtures  src/w7_fixtures.cpp)
+target_link_libraries(w7_fixtures PRIVATE kvdb_core)

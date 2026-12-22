@@ -5,6 +5,7 @@
 #include <cstring>
 #include <io.h>
 #include <string>
+#include "kvdb/crc32.h"
 
 namespace kvdb {
 
@@ -31,34 +32,63 @@ void KVStore::Recover() {
         return;
     }
     FILE* fp=reader.get();
-    char buf[512];
-    long long good=0;
-    std::string line;
-    while(std::fgets(buf,512,fp)!= nullptr){
-        line+=buf;
-        if(line.empty()||line.back()!='\n'){
-            if(std::feof(fp)){
-                _chsize_s(_fileno(fp), good);
-                break;
-            }
-            continue;
-        }
-        good+=(long long)line.size();
-        line.pop_back();
-        if(!line.empty()&&line.back()=='\r')line.pop_back();
-
-        char* op=std::strtok(&line[0],"\t");
-        char* key=std::strtok(nullptr,"\t");
-        char* val=std::strtok(nullptr,"\t");
-        if(op!= nullptr&&key!= nullptr) {
-            if (op[0] == 'P') {
-                map_[key] = val ? val : "";
-            } else if (op[0] == 'D') {
-                map_.erase(key);
-            }
-        }
-        line.clear();
+    const long long file_len= _filelengthi64(_fileno(fp));
+    if(file_len==0){
+        wal_bytes_=0;
+        return;
     }
+    char magic[4];
+    if(file_len<4||std::fread(magic,1,4,fp)!=4||std::memcmp(magic,"KVW1",4)!=0){
+        status_=Status::Corruption("bad wal magic");
+        return;
+    }
+    long long good=4;
+    while(good<file_len){
+        const long long remain=file_len-good;
+        if(remain<8)break;
+        uint32_t length=0,crc=0;
+        std::fread(&length,4,1,fp);
+        std::fread(&crc,4,1,fp);
+
+        if(length==0||length>64u*1024u*1024u){
+            status_=Status::Corruption("bad record length");
+            return;
+        }
+        if(remain<8+(long long)length)break;
+
+        std::vector<char>payload(length);
+        std::fread(payload.data(),1,length,fp);
+
+        if(Crc32(payload.data(),length)!=crc){
+            status_=Status::Corruption("crc mismatch");
+            return;
+        }
+
+        if(length<9){status_=Status::Corruption("payload too short");
+            return;}
+        const char op=payload[0];
+        uint32_t klen=0,vlen=0;
+        std::memcpy(&klen,payload.data()+1,4);
+        if(klen>length-9){ status_=Status::Corruption("bad key length");
+            return;}
+        std::memcpy(&vlen,payload.data()+5+klen,4);
+        if(5+(long long)klen+4+(long long)vlen !=(long long)length){
+            status_=Status::Corruption("bad value length");
+            return;
+        }
+        const std::string key(payload.data()+5,klen);
+        if(op=='P'){
+            map_[key]=std::string(payload.data()+9+klen,vlen);
+        }else if(op=='D'){
+            map_.erase(key);
+            }else{
+            status_=Status::Corruption("bad op");
+            return;
+
+        }
+        good+=8+(long long)length;
+    }
+    if(good<file_len)_chsize_s(_fileno(fp),good);
     wal_bytes_=(uint64_t)good;
 }
 Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
@@ -66,22 +96,45 @@ Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
     if (!wal_.valid()) return Status::IOError("wal open failed");   // 开了但打不开：报错
     if(wal_failed_)return Status::IOError("wal failed,writes disabled");
     // ... 下面不动
-    FILE* fp = wal_.get();
-    size_t written = 0;
-    written += std::fwrite(&op, 1, 1, fp);
-    written += std::fwrite("\t", 1, 1, fp);
-    written += std::fwrite(key.data(), 1, key.size(), fp);
-    written += std::fwrite("\t", 1, 1, fp);
-    written += std::fwrite(value.data(), 1, value.size(), fp);
-    written += std::fwrite("\n", 1, 1, fp);
+    FILE* fp=wal_.get();
+    // 首次写：空文件先补 4 字节魔数（用文件真实长度判断，不用 wal_bytes_）
+    if(_filelengthi64(_fileno(fp))==0){
+        if(std::fwrite("KVW1",1,4,fp)!=4){
+            wal_failed_=true;
+            return Status::IOError("magic write failed");
+        }
+        wal_bytes_+=4;
+    }
+    const uint32_t klen=(uint32_t)key.size();
+    const uint32_t vlen=(uint32_t)value.size();
+    const uint32_t payload_len=1+4+klen+4+vlen;
+    if(payload_len>64u*1024u*1024u) return Status::Invalid("record too large");
 
-    const size_t expect = 3 + key.size() + value.size() + 1;
-    if (written != expect){ wal_failed_= true; return Status::IOError("short write to WAL");}   //`fwrite` 负责把字节交给缓冲区
-    if (std::fflush(fp) != 0){    wal_failed_= true; return Status::IOError("fflush failed");}//**预防崩溃**把fp中的缓冲区推给操作系统写进文件。`fflush` 负责让缓冲区落地
+    std::vector<char> buf(8+payload_len); //整条记录一个buffer
+    char* p =buf.data()+8; //前8字节留给length和crc
 
+    *p++=op;
+    std::memcpy(p,&klen,4);p+=4;
+    std::memcpy(p,key.data(),klen);p+=klen;
+    std::memcpy(p,&vlen,4);p+=4;
+    std::memcpy(p,value.data(),vlen);p+=vlen;
 
-    wal_bytes_ += written;
+    const uint32_t  crc= Crc32(buf.data()+8,payload_len);
+    std::memcpy(buf.data(),&payload_len,4);
+    std::memcpy(buf.data()+4,&crc,4);
+
+    const size_t written=std::fwrite(buf.data(),1,buf.size(),fp);
+    if(written!=buf.size()){
+        wal_failed_=true;
+        return Status::IOError("short write to WAL");
+    }
+    if(std::fflush(fp)!=0){
+        wal_failed_= true;
+        return Status::IOError("fflush failed");
+    }
+    wal_bytes_+=written;
     return Status::OK();
+
 }
 
 Status KVStore::Put(const Slice& key, const Slice& value) {
