@@ -54,11 +54,11 @@
 
 | # | 任务 | 预估 | 完成 |
 |---|---|---|---|
-| B1a | `kvcli.exe` 薄切片：`put` / `get`；退出码 0 成功 1 失败；stdout 只放结果、stderr 放错误 | 4h | ☐ |
+| B1a | `kvcli.exe` 薄切片：`put` / `get`；退出码 0 成功 1 失败；stdout 只放结果、stderr 放错误 | 4h | ☑ 12/24 完成（commit 4ac981c）：手敲 `src/kvcli.cpp`（`argc<2` 打 usage；`strcmp(argv[1],"put")` 校验 `argc==4` → `KVStore db("data/kvcli.wal")` → `Put(argv[2],argv[3])`；`get` 校验 `argc==3` → `Get` → `printf("%s\n")`；失败 `fprintf(stderr,...)` + `return 1`；unknown command）+ CMakeLists 加 `add_executable(kvcli src/kvcli.cpp)` / `target_link_libraries(kvcli PRIVATE kvdb_core)`。cmd 重定向验证：`get nope` stdout 0 字节、stderr 有内容；`data/kvcli.wal` = 32 字节（4+17+4+7） |
 | B1a-L | Linux 云主机编译运行：`#ifdef _WIN32` 分支，`_chsize_s` → `ftruncate`、`_filelength` → `seek`/`tell`，g++ 构建并跑通 crash / torn / long / badmid / torn_cut 五个夹具 | 3h | ☑ 12/24 完成（云主机 `/home/user/kvdb`，g++ 11.4 + cmake 3.22）。**4 处移植**：`kv_store.cpp` 加 `FileSize(FILE*)` / `TruncateFile(FILE*, long long)` 两个 helper（`#ifdef _WIN32` 走 `_filelengthi64`/`_chsize_s`，`#else` 走 `fseeko`+`ftello` + `ftruncate(fileno(fp), size)`，头文件 `<unistd.h>`），Recover 两处 + AppendWal 一处改调 helper；`w6_bench.cpp` 的 `_filelength` 同样 seek/tell；`w4_crash_write.cpp` Linux 用 `std::_Exit(1)`（`_Exit` 不刷 stdio 缓冲）；CMake 用 `if(WIN32)` 包住 `w4_newrecover_rewrite`（用了 `<io.h>`/`_chsize_s`，Linux 编不过）。**验证**：`w7_wal_test` 19 PASS、`w7_fixtures` 8 PASS、`w4_crash_write` exit=1 → `w4_crash_verify` 100 keys → `w5_scan_test` 100 → `w4_torn_append` 3；改动回填 Windows 后 MSVC 全 target 重链，`w7_wal_test` 19 PASS、`w6_bench` 267784/2877784 不变。commit 684a551 |
-| B2a | Python `subprocess` 最小调用：中文、空格、换行 value；按 UTF-8 解码（Windows 控制台默认 GBK，已踩过坑） | 3h | ☐ |
+| B2a | Python `subprocess` 最小调用：中文、空格、换行 value；按 UTF-8 解码（Windows 控制台默认 GBK，已踩过坑） | 3h | ☑ 12/24 完成（commit a509b83）：`py/b2a_try.py`（`subprocess.run([EXE,*args], capture_output=True, text=True, encoding="utf-8", cwd=r"D:\kvdb")`）。踩坑：① PyCharm 的 cwd 是 `D:\kvdb\py` → 相对路径 `data/kvcli.wal` 打不开 → 报 `wal open failed`；② `get city` 抛 `UnicodeDecodeError: 0xd0`（GBK“新”首字节）：Python Unicode → CreateProcessW UTF-16 → MSVC `main(int,char**)` 转成 ANSI(GBK) → WAL 里存 GBK → kvcli 加 `AnsiToUtf8()`（`MultiByteToWideChar(CP_ACP)` → `WideCharToMultiByte(CP_UTF8)` → `pop_back()` 去尾 NUL）+ main 开头 `argbuf` 转完再 `argv[i]=argbuf[i].data()`，之后代码不动。验证：`gujunyi` / `新乡` / `hello world` / `line1\nline2` 全通 |
 | B1b | `kvcli` 补齐：`del` / `scan` | 4h | ☐ |
-| B2b | Python 端封装：按退出码判断成败，错误信息读 stderr；**key/value 在 Python 边界 Base64 编码**（防 `\t` / `\n` 破坏 WAL 分隔，12/19 外部审查核实） | 4h | ☐ |
+| B2b | Python 端封装：按退出码判断成败，错误信息读 stderr；**key/value 在 Python 边界 Base64 编码**（防 `\t` / `\n` 破坏 WAL 分隔，12/19 外部审查核实） | 4h | ☑ 12/24 完成（commit b50c68a）：`py/kvclient.py` 39 行——`KvError(RuntimeError)`、`_b64/_unb64`（base64 + utf-8）、`_run(*args)`（`timeout=5`、`cwd=CWD`）、`put` 失败 `raise KvError(r.stderr.strip())`、`get` 退出码非 0 且 stderr 含 `key not found` → `None` 否则 raise、成功 `_unb64(r.stdout[:-1])`（切掉 kvcli 补的 `\n`，不能 strip）。`py/b2b_try.py` 实测：`get: 谷俊毅` / `missing: None` / `msg: '第一行\n第二行 有空格'` / `emoji: '🚀'` / `expected error: put failed:empty key` |
 | B3 | 替换 `memory.log`：Agent 的记忆全走 kvdb | 10h | ☐ |
 | B4 | 三个 demo：记住偏好 / 重启还在 / 崩溃后恢复 | 20h | ☐ |
 | B4b | LangGraph 复刻：用 StateGraph 重写同一个循环（同样的工具 + kvdb 记忆）。目的：JD 基本要求"熟悉至少一个主流 Agent 框架"能说真话 | 6h | ☐ |
@@ -196,6 +196,8 @@
 
 **下周（12/21–12/27，项目约 33h）**：12/21 A6b 2h + A7 起 3h → 12/22–12/23 A7 共 10h → 12/24 Linux 3h + B1a 起 2h → 12/25 B1a 完 2h + B2a 3h → 12/26 B1b 4h + B2b 起 1h → 12/27 B2b 完 3h + 复盘。12/27 验收：A7 通过（中间损坏返回 Corruption、残缺尾行仍截断、旧夹具回归），Linux 五个夹具通过，kvcli 四条命令 + Python 封装（Base64）能跑。（12/22 晚 A7 已提前完成 → 12/23 起可开 B1a：`kvcli.exe` 的 `put`/`get`。）
 
+> 12/24 晚更新：B1a + B2a + B2b 已当天全部交付（commit `4ac981c` / `a509b83` / `b50c68a`），比周计划提前约 2 天 → 12/25 起直接进 **B1b（kvcli 补 del/scan，4h）**，之后 **B3（memory.log 换 kvdb，10h）**；12/27 周日复盘照旧。
+
 ---
 
 ## 每日日志（一行）
@@ -211,3 +213,4 @@
 - **12/22** 白天：课堂背诵卡（TCP 三次握手/四次挥手、HTTP、Python subprocess）。晚 21:50 起 A7 主体：`AppendWal` 整条记录一个 buffer 一次 `fwrite`；`Recover` 四岔路口（正常 / 残缺尾 / length 不合理 / CRC 不符）。三个坑：① `AppendWal` 末尾漏 `wal_bytes_ += written; return Status::OK();` → 未定义行为 → `w6_bench` 抛 `std::length_error`（0xe06d7363）；② `w7_wal_test` 第一次跑 cwd 是 `cmake-build-release`（没有 `data/`）→ 全 FAIL + 空 vector `memcpy` 崩 0xC0000005，working directory 改回 `D:\kvdb` 后 19 PASS；③ `w4_crash_write.exe` 是 12/16 的旧 exe（文本格式）→ 生成的 crash.wal 还是文本、scan size = 0，重新 link 后 100。数字：`w6_bench` 24784 / 267784 / 2877784（4 + Σ(17+klen+vlen) 全对）、crash.wal 2484；夹具 torn 67→56→46、torn_cut 46、long 626、badmid 67；`w7_fixtures` 8 PASS、`w4_torn_append` 3。晚插曲：用户被「培训班批量产 Agent」撬动想改路线 → 记周日议程第 17 项，主线不动。
 - **12/23** 休息（A7 于 12/22 提前完成，今天的空档用来歇）。B1a 顺延到 12/24。
 - **12/24** B1a-L 完成（云主机 `/home/user/kvdb`）：g++ 编译暴露 4 处 Windows 专用 API（`<io.h>`/`_filelengthi64`/`_chsize_s`/`<windows.h>`）→ 加 `#ifdef _WIN32`/`#else` 分支 + `FileSize()`/`TruncateFile()` helper；`w4_newrecover_rewrite` 用 `if(WIN32)` 屏蔽。Linux 跑通五个夹具（w7_wal_test 19 PASS、w7_fixtures 8 PASS、crash 100 / verify 100 / scan 100 / torn_append 3）。改动回填 Windows → MSVC 重编验证 → commit 684a551 已 push。
+- **12/24 晚** B1a + B2a + B2b 连做：`kvcli.cpp`（put/get，退出码 0/1，stdout/stderr 分流，commit `4ac981c`）→ `py/b2a_try.py`（踩 cwd 坑 `wal open failed`；踩 `get city` GBK `0xd0` UnicodeDecodeError → kvcli 加 `AnsiToUtf8` + `argbuf`，commit `a509b83`）→ `py/kvclient.py`（Base64、`KvError`、`get` miss→`None`、`stdout[:-1]`，`py/b2b_try.py` 5 行全对，commit `b50c68a`）。另：排查系统卡顿（12 天没重启 + 快速启动 + 292 进程）→ 重启 + 禁了 13 个启动项；C 盘清了 VS 更新残留 2.3 GB。
