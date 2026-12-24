@@ -55,7 +55,7 @@
 | # | 任务 | 预估 | 完成 |
 |---|---|---|---|
 | B1a | `kvcli.exe` 薄切片：`put` / `get`；退出码 0 成功 1 失败；stdout 只放结果、stderr 放错误 | 4h | ☐ |
-| B1a-L | Linux 云主机编译运行：`#ifdef _WIN32` 分支，`_chsize_s` → `ftruncate`、`_filelength` → `seek`/`tell`，g++ 构建并跑通 crash / torn / long / badmid / torn_cut 五个夹具 | 3h | ☐ 12/20 定，从 A 阶段剩余扣（不计入 B 阶段 84h） |
+| B1a-L | Linux 云主机编译运行：`#ifdef _WIN32` 分支，`_chsize_s` → `ftruncate`、`_filelength` → `seek`/`tell`，g++ 构建并跑通 crash / torn / long / badmid / torn_cut 五个夹具 | 3h | ☑ 12/24 完成（云主机 `/home/user/kvdb`，g++ 11.4 + cmake 3.22）。**4 处移植**：`kv_store.cpp` 加 `FileSize(FILE*)` / `TruncateFile(FILE*, long long)` 两个 helper（`#ifdef _WIN32` 走 `_filelengthi64`/`_chsize_s`，`#else` 走 `fseeko`+`ftello` + `ftruncate(fileno(fp), size)`，头文件 `<unistd.h>`），Recover 两处 + AppendWal 一处改调 helper；`w6_bench.cpp` 的 `_filelength` 同样 seek/tell；`w4_crash_write.cpp` Linux 用 `std::_Exit(1)`（`_Exit` 不刷 stdio 缓冲）；CMake 用 `if(WIN32)` 包住 `w4_newrecover_rewrite`（用了 `<io.h>`/`_chsize_s`，Linux 编不过）。**验证**：`w7_wal_test` 19 PASS、`w7_fixtures` 8 PASS、`w4_crash_write` exit=1 → `w4_crash_verify` 100 keys → `w5_scan_test` 100 → `w4_torn_append` 3；改动回填 Windows 后 MSVC 全 target 重链，`w7_wal_test` 19 PASS、`w6_bench` 267784/2877784 不变。commit 684a551 |
 | B2a | Python `subprocess` 最小调用：中文、空格、换行 value；按 UTF-8 解码（Windows 控制台默认 GBK，已踩过坑） | 3h | ☐ |
 | B1b | `kvcli` 补齐：`del` / `scan` | 4h | ☐ |
 | B2b | Python 端封装：按退出码判断成败，错误信息读 stderr；**key/value 在 Python 边界 Base64 编码**（防 `\t` / `\n` 破坏 WAL 分隔，12/19 外部审查核实） | 4h | ☐ |
@@ -156,7 +156,7 @@
 
 ---
 
-## 当前状态（2026-12-22）
+## 当前状态（2026-12-24）
 
 **背景（简历用）**：统招全日制专升本，本科大三（2028 届）。已完成的 Java 项目《苍穹外卖》（Spring Boot / MySQL / Redis，在 Gitee）作为简历第二项，D2 时复习其八股。薪资基准：第一份 10–18k（杭/深），郑州底线 7k。
 
@@ -210,3 +210,4 @@
 - **12/21** A6b 完成（fail closed 两处 + `long long`）。手敲：`wal_failed_` 先放错到成功路径（第 75 行）→ 改到短写/fflush 两个 `return` 前；`status_` 两处置位（构造 + Recover），Put/Get/Erase 开头检查。中途两个理解卡点：`return` 是结束函数不是输出（第 59 行 `!wal_enabled_` 直接返回 OK，纯内存模式只写内存不写文件）；`wal_failed_` 是给下一次调用看的（返回的 Status 只属于本次调用）。验证：`w7_a6b_test` 坏路径三函数全 code=2、`v=untouched`；临时文件 `icacls /deny RD` 模拟 reader 失败 → `recover open failed`。**A7 开始**：定稿新 WAL 格式（`KVW1` + `[length][crc32][payload]`，payload = `op|klen|key|vlen|value`，CRC 只算 payload，length 上限 64MB；旧夹具重新生成、不写旧格式兼容）；`crc32.cpp` 查表法通过标准校验值。剩：`AppendWal`/`Recover` 改写、夹具重新生成。
 - **12/22** 白天：课堂背诵卡（TCP 三次握手/四次挥手、HTTP、Python subprocess）。晚 21:50 起 A7 主体：`AppendWal` 整条记录一个 buffer 一次 `fwrite`；`Recover` 四岔路口（正常 / 残缺尾 / length 不合理 / CRC 不符）。三个坑：① `AppendWal` 末尾漏 `wal_bytes_ += written; return Status::OK();` → 未定义行为 → `w6_bench` 抛 `std::length_error`（0xe06d7363）；② `w7_wal_test` 第一次跑 cwd 是 `cmake-build-release`（没有 `data/`）→ 全 FAIL + 空 vector `memcpy` 崩 0xC0000005，working directory 改回 `D:\kvdb` 后 19 PASS；③ `w4_crash_write.exe` 是 12/16 的旧 exe（文本格式）→ 生成的 crash.wal 还是文本、scan size = 0，重新 link 后 100。数字：`w6_bench` 24784 / 267784 / 2877784（4 + Σ(17+klen+vlen) 全对）、crash.wal 2484；夹具 torn 67→56→46、torn_cut 46、long 626、badmid 67；`w7_fixtures` 8 PASS、`w4_torn_append` 3。晚插曲：用户被「培训班批量产 Agent」撬动想改路线 → 记周日议程第 17 项，主线不动。
 - **12/23** 休息（A7 于 12/22 提前完成，今天的空档用来歇）。B1a 顺延到 12/24。
+- **12/24** B1a-L 完成（云主机 `/home/user/kvdb`）：g++ 编译暴露 4 处 Windows 专用 API（`<io.h>`/`_filelengthi64`/`_chsize_s`/`<windows.h>`）→ 加 `#ifdef _WIN32`/`#else` 分支 + `FileSize()`/`TruncateFile()` helper；`w4_newrecover_rewrite` 用 `if(WIN32)` 屏蔽。Linux 跑通五个夹具（w7_wal_test 19 PASS、w7_fixtures 8 PASS、crash 100 / verify 100 / scan 100 / torn_append 3）。改动回填 Windows → MSVC 重编验证 → commit 684a551 已 push。
