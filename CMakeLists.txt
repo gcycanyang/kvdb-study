@@ -80,3 +80,6 @@ target_link_libraries(w7_wal_test PRIVATE kvdb_core)
 
 add_executable(w7_fixtures  src/w7_fixtures.cpp)
 target_link_libraries(w7_fixtures PRIVATE kvdb_core)
+
+add_executable(kvcli src/kvcli.cpp)
+target_link_libraries(kvcli PRIVATE kvdb_core)
