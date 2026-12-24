@@ -1,11 +1,36 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "kvdb/kv_store.h"
 
 using namespace kvdb;
 
+#ifdef _WIN32
+
+std::string AnsiToUtf8(const char* s){
+    int wlen= MultiByteToWideChar(CP_ACP,0,s,-1, nullptr,0);
+    std::wstring w((size_t)wlen,L'\0');
+    MultiByteToWideChar(CP_ACP,0,s,-1,w.data(),wlen);
+
+    int ulen= WideCharToMultiByte(CP_UTF8,0,w.c_str(),-1, nullptr,0, nullptr, nullptr);
+    std::string u((size_t)ulen,L'\0');
+    WideCharToMultiByte(CP_UTF8,0,w.c_str(),-1,u.data(),ulen, nullptr, nullptr);
+    u.pop_back();
+    return u;
+}
+#endif
+
 int main(int argc,char* argv[]){
+#ifdef _WIN32
+    std::vector<std::string> argbuf;
+    argbuf.reserve((size_t)argc);
+    for(int i=0;i<argc;++i)argbuf.push_back(AnsiToUtf8(argv[i]));
+    for(int i=0;i<argc;++i)argv[i]=argbuf[i].data();
+#endif
     if(argc<2){
         std::fprintf(stderr,"usage:kvcli put <key> <value> |kvcli get <key>\n");
         return 1;
