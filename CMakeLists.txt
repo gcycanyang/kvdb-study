@@ -57,8 +57,11 @@ add_executable(w4_torn_make src/w4_torn_make.cpp)
 add_executable(w4_torn_append src/w4_torn_append.cpp)
 target_link_libraries(w4_torn_append PRIVATE kvdb_core)
 
-add_executable(w4_newrecover_rewrite src/w4_newrecover_rewrite.cpp)
-target_link_libraries(w4_newrecover_rewrite PRIVATE kvdb_core)
+# w4_newrecover_rewrite 用了 <io.h> / _chsize_s，只能在 Windows 编（旧文本格式的毕设遗留）
+if(WIN32)
+    add_executable(w4_newrecover_rewrite src/w4_newrecover_rewrite.cpp)
+    target_link_libraries(w4_newrecover_rewrite PRIVATE kvdb_core)
+endif()
 
 add_executable(w5_scan_test src/w5_scan_test.cpp)
 target_link_libraries(w5_scan_test PRIVATE kvdb_core)

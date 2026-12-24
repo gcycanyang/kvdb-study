@@ -3,11 +3,41 @@
 #include <cstdio>
 #include <utility>
 #include <cstring>
+#ifdef _WIN32
 #include <io.h>
+#else
+#include <unistd.h>
+#endif
 #include <string>
 #include "kvdb/crc32.h"
 
 namespace kvdb {
+
+namespace {
+
+// 文件当前有多少字节（不改变读位置）
+long long FileSize(FILE* fp) {
+#ifdef _WIN32
+    return _filelengthi64(_fileno(fp));
+#else
+    const long long cur = ftello(fp);
+    fseeko(fp, 0, SEEK_END);
+    const long long end = ftello(fp);
+    fseeko(fp, cur, SEEK_SET);
+    return end;
+#endif
+}
+
+// 把文件截到 size 字节
+void TruncateFile(FILE* fp, long long size) {
+#ifdef _WIN32
+    _chsize_s(_fileno(fp), size);
+#else
+    ftruncate(fileno(fp), (off_t)size);
+#endif
+}
+
+}  // namespace
 
 KVStore::KVStore(std::string wal_path) {
     wal_path_=wal_path;
@@ -32,7 +62,7 @@ void KVStore::Recover() {
         return;
     }
     FILE* fp=reader.get();
-    const long long file_len= _filelengthi64(_fileno(fp));
+    const long long file_len= FileSize(fp);
     if(file_len==0){
         wal_bytes_=0;
         return;
@@ -88,7 +118,7 @@ void KVStore::Recover() {
         }
         good+=8+(long long)length;
     }
-    if(good<file_len)_chsize_s(_fileno(fp),good);
+    if(good<file_len)TruncateFile(fp,good);
     wal_bytes_=(uint64_t)good;
 }
 Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
@@ -98,7 +128,7 @@ Status KVStore::AppendWal(char op, const Slice& key, const Slice& value) {
     // ... 下面不动
     FILE* fp=wal_.get();
     // 首次写：空文件先补 4 字节魔数（用文件真实长度判断，不用 wal_bytes_）
-    if(_filelengthi64(_fileno(fp))==0){
+    if(FileSize(fp)==0){
         if(std::fwrite("KVW1",1,4,fp)!=4){
             wal_failed_=true;
             return Status::IOError("magic write failed");

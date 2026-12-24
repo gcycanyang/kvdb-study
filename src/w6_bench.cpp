@@ -1,6 +1,10 @@
 #include <chrono>
 #include <cstdio>
+#ifdef _WIN32
 #include <io.h>
+#else
+#include <unistd.h>
+#endif
 #include <string>
 #include "kvdb/file_handle.h"
 #include "kvdb/kv_store.h"
@@ -50,7 +54,17 @@ static void bench(int n){
     long long file_bytes=-1;
     {
         FileHandle f(path.c_str(),"rb");
+        #ifdef _WIN32
         if(f.valid()) file_bytes=_filelength(_fileno(f.get()));
+#else
+        if(f.valid()){
+            FILE* fp=f.get();
+            const long long cur=ftello(fp);
+            fseeko(fp,0,SEEK_END);
+            file_bytes=ftello(fp);
+            fseeko(fp,cur,SEEK_SET);
+        }
+#endif
     }
     std::printf("N=%d\n", n);
     std::printf("  Put      %8.2f ms   %10.0f ops/s   failed=%d %s\n",
