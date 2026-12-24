@@ -16,10 +16,10 @@ int main(){
     }
     std::printf("acknowledged OK:%d / 100\n",ok);
     std::fflush(stdout);
-    #ifdef _WIN32
-    TerminateProcess(GetCurrentProcess(), 1);
+#ifdef _WIN32
+    TerminateProcess(GetCurrentProcess(),1);
 #else
-    std::_Exit(1);   // Linux：_Exit 不刷 stdio 缓冲区；每条 Put 都 fflush 过了，数据已在磁盘
+    std::_Exit(1);
 #endif
     return 0;
 }

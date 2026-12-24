@@ -54,8 +54,8 @@ static void bench(int n){
     long long file_bytes=-1;
     {
         FileHandle f(path.c_str(),"rb");
-        #ifdef _WIN32
-        if(f.valid()) file_bytes=_filelength(_fileno(f.get()));
+#ifdef _WIN32
+        if(f.valid()) file_bytes= _filelength(_fileno(f.get()));
 #else
         if(f.valid()){
             FILE* fp=f.get();

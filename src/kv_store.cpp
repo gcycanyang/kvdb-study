@@ -12,32 +12,27 @@
 #include "kvdb/crc32.h"
 
 namespace kvdb {
-
-namespace {
-
-// 文件当前有多少字节（不改变读位置）
-long long FileSize(FILE* fp) {
+    //匿名命名空间，两个分支，windows和其他
+    namespace{
+        long long FileSize(FILE* fp){
 #ifdef _WIN32
-    return _filelengthi64(_fileno(fp));
+            return _filelengthi64(_fileno(fp));// Windows：直接问
 #else
-    const long long cur = ftello(fp);
-    fseeko(fp, 0, SEEK_END);
-    const long long end = ftello(fp);
-    fseeko(fp, cur, SEEK_SET);
-    return end;
+            const long long cur=ftello(fp);// ① 记下现在读到哪了
+            fseeko(fp,0,SEEK_END);// ② 读位置跳到文件末尾
+            const long long end=ftello(fp);// ③ 此时读位置 = 文件长度
+            fseeko(fp,cur,SEEK_SET);// ④ 把读位置挪回 ① 的 cur
+            return end;
 #endif
-}
-
-// 把文件截到 size 字节
-void TruncateFile(FILE* fp, long long size) {
+        }
+        void TruncateFile(FILE* fp,long long size){
 #ifdef _WIN32
-    _chsize_s(_fileno(fp), size);
+            _chsize_s(_fileno(fp),size);// Windows：把 fd 的文件大小改成 size
 #else
-    ftruncate(fileno(fp), (off_t)size);
+            ftruncate(fileno(fp),(off_t)size);// Linux：同一件事
 #endif
-}
-
-}  // namespace
+        }
+    }
 
 KVStore::KVStore(std::string wal_path) {
     wal_path_=wal_path;
