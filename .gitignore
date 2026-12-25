@@ -5,3 +5,4 @@ data/*.wal
 *.obj
 *.pdb
 .idea/
+__pycache__/

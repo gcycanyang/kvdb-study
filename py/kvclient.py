@@ -37,3 +37,24 @@ def get(key:str):
             return None
         raise KvError(err)
     return _unb64(r.stdout[:-1])
+
+def delete(key:str)->bool:
+    r=_run("del", _b64(key))
+    if r.returncode != 0:
+        err=r.stderr.strip()
+        if "key not found" in err:
+            return False
+        raise KvError(err)
+    return True
+
+def scan()->list[str]:
+    r=_run("scan")
+    if r.returncode != 0:
+        raise KvError(r.stderr.strip())
+    keys=[]
+    for line in r.stdout.splitlines():
+        try:
+            keys.append(_unb64(line))
+        except Exception:
+            continue
+    return  keys
