@@ -32,7 +32,7 @@ int main(int argc,char* argv[]){
     for(int i=0;i<argc;++i)argv[i]=argbuf[i].data();
 #endif
     if(argc<2){
-        std::fprintf(stderr,"usage:kvcli put <key> <value> |kvcli get <key>\n");
+        std::fprintf(stderr,"usage:kvcli put <key> <value> |kvcli get <key> | kvcli del <key> |kvcli scan\n");
         return 1;
     }
 
@@ -64,6 +64,31 @@ int main(int argc,char* argv[]){
             return 1;
         }
         std::printf("%s\n",value.c_str());
+        return 0;
+    }
+    if(std::strcmp(argv[1],"del")==0){
+        if(argc!=3){
+            std::fprintf(stderr,"usage kvcli del <key>\n");
+            return 1;
+        }
+        KVStore db("data/kvcli.wal");
+        Status s=db.Erase(argv[2]);
+        if(!s.ok()){
+            std::fprintf(stderr,"del failed:%s\n",s.message().c_str());
+            return 1;
+        }
+        return 0;
+    }
+    if(std::strcmp(argv[1],"scan")==0){
+        if(argc!=2){
+            std::fprintf(stderr,"usage kvcli scan\n");
+            return 1;
+        }
+        KVStore db("data/kvcli.wal");
+        std::vector<std::string> keys =db.Scan();
+        for(const auto& k:keys){
+            std::printf("%s\n",k.c_str());
+        }
         return 0;
     }
     std::fprintf(stderr,"unknown command:%s\n",argv[1]);
